@@ -1,34 +1,301 @@
 import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
+import type { FormEvent, ReactNode } from 'react'
+import { ResultFormats } from './components/ResultFormats'
+import { subtractDecimal64 } from './features/subtraction/subtractDecimal64'
+import type { SubtractionResult } from './features/subtraction/subtractDecimal64'
+import { arithmeticExamples, conversionExample, matchesOperand, roundingExamples } from './preview'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const views = { convert: 'Convert', rounding: 'Rounding', arithmetic: 'Arithmetic' } as const
+type View = keyof typeof views
+type Operation = keyof typeof arithmeticExamples
+type OperandFormat = 'decimal' | 'hex'
+type RoundingFormat = keyof typeof roundingExamples
+type ResultState = 'ready' | 'empty' | 'unavailable'
+
+const arithmeticFormats = ['decimal', 'binary', 'hex'] as const
+const conversionFormats = ['binary', 'hex'] as const
+const grsLabels = ['Guard', 'Round', 'Sticky'] as const
+const roundingLabels = ['Chopping', 'Round up', 'Round down', 'Round to nearest, ties to even'] as const
+
+function Workspace({
+  view,
+  title,
+  form,
+  result,
+  state,
+  action,
+  note = 'Example data',
+  error,
+  onSubmit,
+  onEdit,
+  onLoadExample,
+}: {
+  view: View
+  title: string
+  form: ReactNode
+  result: ReactNode
+  state: ResultState
+  action: string
+  note?: string | null
+  error?: string | null
+  onSubmit: () => void
+  onEdit: () => void
+  onLoadExample: () => void
+}) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    onSubmit()
+  }
 
   return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <section aria-labelledby={`${view}-title`}>
+      <h1 id={`${view}-title`}>{title}</h1>
+      <div className="workspace">
+        <form aria-labelledby={`${view}-calculation`} onChange={onEdit} onSubmit={submit}>
+          <h2 id={`${view}-calculation`}>Calculation</h2>
+          <div className="fields">{form}</div>
+          <div className="calculation-actions">
+            <button className="button button--primary" type="submit">{action}</button>
+            <button className="button button--secondary" type="button" onClick={onLoadExample}>
+              Load example
+            </button>
+          </div>
+          {note && <p className="preview-note">{note}</p>}
+        </form>
+        <section className="result" aria-labelledby={`${view}-result`}>
+          <h2 id={`${view}-result`}>Result</h2>
+          {state === 'ready' ? result : (
+            <p className="result-message" role="status">
+              {state === 'unavailable'
+                ? error ?? 'This preview supports the provided examples. Load an example to see its result.'
+                : 'Submit the calculation to see the result.'}
+            </p>
+          )}
+        </section>
       </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
+    </section>
+  )
+}
+
+function Arithmetic() {
+  const [operation, setOperation] = useState<Operation>('division')
+  const [format, setFormat] = useState<OperandFormat>('decimal')
+  const [first, setFirst] = useState<string>(arithmeticExamples.division.operands.decimal[0])
+  const [second, setSecond] = useState<string>(arithmeticExamples.division.operands.decimal[1])
+  const [state, setState] = useState<ResultState>('ready')
+  const [subtraction, setSubtraction] = useState<SubtractionResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { division } = arithmeticExamples
+  const result = operation === 'subtraction' ? subtraction : { ...division.result, grs: division.grs, steps: division.steps }
+
+  function calculate(firstInput = first, secondInput = second) {
+    setError(null)
+    if (operation === 'subtraction') {
+      try {
+        setSubtraction(subtractDecimal64(firstInput, secondInput, format))
+        setState('ready')
+      } catch (error) {
+        setSubtraction(null)
+        setError(error instanceof Error ? error.message : 'Unable to subtract these operands.')
+        setState('unavailable')
+      }
+      return
+    }
+
+    const [exampleFirst, exampleSecond] = division.operands[format]
+    const matches = matchesOperand(firstInput, exampleFirst, format) && matchesOperand(secondInput, exampleSecond, format)
+    setState(matches ? 'ready' : 'unavailable')
+  }
+
+  function loadExample() {
+    const [exampleFirst, exampleSecond] = arithmeticExamples[operation].operands[format]
+    setFirst(exampleFirst)
+    setSecond(exampleSecond)
+    calculate(exampleFirst, exampleSecond)
+  }
+
+  return (
+    <Workspace
+      view="arithmetic"
+      title="Decimal64 arithmetic"
+      action="Calculate"
+      state={state}
+      note={operation === 'division' ? 'Example data' : format === 'hex' ? '16 hexadecimal digits per operand (decimal64 DPD).' : null}
+      error={error}
+      onSubmit={calculate}
+      onEdit={() => setState('empty')}
+      onLoadExample={loadExample}
+      form={(
+        <>
+          <label className="field">
+            <span>Operation</span>
+            <select value={operation} onChange={(event) => setOperation(event.target.value as Operation)}>
+              <option value="division">Division</option>
+              <option value="subtraction">Subtraction</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Input format</span>
+            <select value={format} onChange={(event) => setFormat(event.target.value as OperandFormat)}>
+              <option value="decimal">Decimal</option>
+              <option value="hex">IEEE hexadecimal</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>First operand</span>
+            <input value={first} onChange={(event) => setFirst(event.target.value)} required spellCheck={false} />
+          </label>
+          <label className="field">
+            <span>Second operand</span>
+            <input value={second} onChange={(event) => setSecond(event.target.value)} required spellCheck={false} />
+          </label>
+        </>
+      )}
+      result={result && (
+        <>
+          <ResultFormats decimal={result.decimal} hex={result.hex} formats={arithmeticFormats} />
+          <section className="grs" aria-labelledby="grs-title">
+            <h3 id="grs-title">GRS steps</h3>
+            {result.grs ? (
+              <>
+                <dl className="result-rows">
+                  {result.grs.map((digit, index) => (
+                    <div key={grsLabels[index]}>
+                      <dt>{grsLabels[index]}</dt>
+                      <dd>{digit}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="rounding-method">Round to nearest, ties to even</p>
+              </>
+            ) : <p className="rounding-method">GRS does not apply to non-finite operands.</p>}
+            <details className="solution">
+              <summary>Show calculation steps</summary>
+              <ol>
+                {result.steps.map((step, index) => <li key={index}>{step}</li>)}
+              </ol>
+            </details>
+          </section>
+        </>
+      )}
+    />
+  )
+}
+
+function Convert() {
+  const [input, setInput] = useState<string>(conversionExample.decimal)
+  const [state, setState] = useState<ResultState>('ready')
+
+  function loadExample() {
+    setInput(conversionExample.decimal)
+    setState('ready')
+  }
+
+  return (
+    <Workspace
+      view="convert"
+      title="Decimal64 conversion"
+      action="Convert"
+      state={state}
+      onSubmit={() => setState(input.trim() === conversionExample.decimal ? 'ready' : 'unavailable')}
+      onEdit={() => setState('empty')}
+      onLoadExample={loadExample}
+      form={(
+        <label className="field">
+          <span>Decimal number</span>
+          <input value={input} onChange={(event) => setInput(event.target.value)} required spellCheck={false} />
+        </label>
+      )}
+      result={<ResultFormats {...conversionExample} formats={conversionFormats} />}
+    />
+  )
+}
+
+function Rounding() {
+  const [format, setFormat] = useState<RoundingFormat>('decimal')
+  const [input, setInput] = useState<string>(roundingExamples.decimal.input)
+  const [digits, setDigits] = useState<string>(roundingExamples.decimal.digits)
+  const [state, setState] = useState<ResultState>('ready')
+  const example = roundingExamples[format]
+
+  function round() {
+    const matches = input.trim() === example.input && Number(digits) === Number(example.digits)
+    setState(matches ? 'ready' : 'unavailable')
+  }
+
+  function loadExample() {
+    setInput(example.input)
+    setDigits(example.digits)
+    setState('ready')
+  }
+
+  return (
+    <Workspace
+      view="rounding"
+      title="Rounding methods"
+      action="Round"
+      state={state}
+      onSubmit={round}
+      onEdit={() => setState('empty')}
+      onLoadExample={loadExample}
+      form={(
+        <>
+          <label className="field">
+            <span>Input format</span>
+            <select value={format} onChange={(event) => setFormat(event.target.value as RoundingFormat)}>
+              <option value="decimal">Decimal</option>
+              <option value="binary">Binary</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Number</span>
+            <input value={input} onChange={(event) => setInput(event.target.value)} required spellCheck={false} />
+          </label>
+          <label className="field">
+            <span>Target digits</span>
+            <input type="number" min={1} step={1} value={digits} onChange={(event) => setDigits(event.target.value)} required />
+          </label>
+        </>
+      )}
+      result={(
+        <dl className="result-rows rounding-results">
+          {roundingLabels.map((label, index) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{example.values[index]}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    />
+  )
+}
+
+function App() {
+  const [view, setView] = useState<View>('arithmetic')
+
+  return (
+    <div className="shell">
+      <header className="site-header">
+        <div>
+          <p className="site-title">Machine 5</p>
+          <p className="site-subtitle">IEEE 754 Decimal64</p>
+        </div>
+        <nav className="mode-switch" aria-label="Simulator views">
+          {(Object.keys(views) as View[]).map((option) => (
+            <button className="button button--toggle" key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)}>
+              {views[option]}
+            </button>
+          ))}
+        </nav>
+      </header>
+      <main>
+        <div hidden={view !== 'convert'}><Convert /></div>
+        <div hidden={view !== 'rounding'}><Rounding /></div>
+        <div hidden={view !== 'arithmetic'}><Arithmetic /></div>
+      </main>
+    </div>
   )
 }
 
