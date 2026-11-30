@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ResultFormats } from './components/ResultFormats'
+import { roundNumber } from './features/rounding'
+import type { NumberBase, RoundingResult } from './features/rounding'
 import { subtractDecimal64 } from './features/subtraction/subtractDecimal64'
 import type { SubtractionResult } from './features/subtraction/subtractDecimal64'
 import { arithmeticExamples, conversionExample, matchesOperand, roundingExamples } from './preview'
@@ -217,17 +219,32 @@ function Rounding() {
   const [input, setInput] = useState<string>(roundingExamples.decimal.input)
   const [digits, setDigits] = useState<string>(roundingExamples.decimal.digits)
   const [state, setState] = useState<ResultState>('ready')
+  const [error, setError] = useState<string | null>(null)
   const example = roundingExamples[format]
+  const [rounded, setRounded] = useState<RoundingResult | null>(() =>
+    roundNumber({ value: example.input, format: 10, sigFigs: Number(example.digits) }),
+  )
+
+  function calculate(value: string, base: NumberBase, sigFigs: number) {
+    try {
+      setRounded(roundNumber({ value, format: base, sigFigs }))
+      setError(null)
+      setState('ready')
+    } catch (err) {
+      setRounded(null)
+      setError(err instanceof Error ? err.message : 'Unable to round this number.')
+      setState('unavailable')
+    }
+  }
 
   function round() {
-    const matches = input.trim() === example.input && Number(digits) === Number(example.digits)
-    setState(matches ? 'ready' : 'unavailable')
+    calculate(input, format === 'binary' ? 2 : 10, Number(digits))
   }
 
   function loadExample() {
     setInput(example.input)
     setDigits(example.digits)
-    setState('ready')
+    calculate(example.input, format === 'binary' ? 2 : 10, Number(example.digits))
   }
 
   return (
@@ -236,6 +253,8 @@ function Rounding() {
       title="Rounding methods"
       action="Round"
       state={state}
+      note={null}
+      error={error}
       onSubmit={round}
       onEdit={() => setState('empty')}
       onLoadExample={loadExample}
@@ -259,14 +278,32 @@ function Rounding() {
         </>
       )}
       result={(
-        <dl className="result-rows rounding-results">
-          {roundingLabels.map((label, index) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{example.values[index]}</dd>
-            </div>
-          ))}
-        </dl>
+        rounded && (
+          <>
+            <dl className="result-rows rounding-results">
+              {roundingLabels.map((label, index) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{rounded.orderedResults[index].formatted}</dd>
+                </div>
+              ))}
+            </dl>
+            <details className="solution">
+              <summary>Show rounding steps</summary>
+              <ol>
+                <li>
+                  Kept digits: {rounded.breakdown.keptDigits}; first dropped: {rounded.breakdown.firstDropped ?? 'none'};
+                  remaining: {rounded.breakdown.remainingDigits ?? 'none'}.
+                </li>
+                {rounded.orderedResults.map((result) => (
+                  <li key={result.method}>
+                    {result.label}: {result.reason}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </>
+        )
       )}
     />
   )
