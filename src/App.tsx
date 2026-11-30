@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ResultFormats } from './components/ResultFormats'
+import { subtractDecimal64 } from './features/subtraction/subtractDecimal64'
+import type { SubtractionResult } from './features/subtraction/subtractDecimal64'
 import { arithmeticExamples, conversionExample, matchesOperand, roundingExamples } from './preview'
 import './App.css'
 
@@ -23,6 +25,8 @@ function Workspace({
   result,
   state,
   action,
+  note = 'Example data',
+  error,
   onSubmit,
   onEdit,
   onLoadExample,
@@ -33,6 +37,8 @@ function Workspace({
   result: ReactNode
   state: ResultState
   action: string
+  note?: string | null
+  error?: string | null
   onSubmit: () => void
   onEdit: () => void
   onLoadExample: () => void
@@ -55,14 +61,14 @@ function Workspace({
               Load example
             </button>
           </div>
-          <p className="preview-note">Example data</p>
+          {note && <p className="preview-note">{note}</p>}
         </form>
         <section className="result" aria-labelledby={`${view}-result`}>
           <h2 id={`${view}-result`}>Result</h2>
           {state === 'ready' ? result : (
             <p className="result-message" role="status">
               {state === 'unavailable'
-                ? 'This preview supports the provided examples. Load an example to see its result.'
+                ? error ?? 'This preview supports the provided examples. Load an example to see its result.'
                 : 'Submit the calculation to see the result.'}
             </p>
           )}
@@ -78,19 +84,35 @@ function Arithmetic() {
   const [first, setFirst] = useState<string>(arithmeticExamples.division.operands.decimal[0])
   const [second, setSecond] = useState<string>(arithmeticExamples.division.operands.decimal[1])
   const [state, setState] = useState<ResultState>('ready')
-  const example = arithmeticExamples[operation]
+  const [subtraction, setSubtraction] = useState<SubtractionResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { division } = arithmeticExamples
+  const result = operation === 'subtraction' ? subtraction : { ...division.result, grs: division.grs, steps: division.steps }
 
-  function calculate() {
-    const [exampleFirst, exampleSecond] = example.operands[format]
-    const matches = matchesOperand(first, exampleFirst, format) && matchesOperand(second, exampleSecond, format)
+  function calculate(firstInput = first, secondInput = second) {
+    setError(null)
+    if (operation === 'subtraction') {
+      try {
+        setSubtraction(subtractDecimal64(firstInput, secondInput, format))
+        setState('ready')
+      } catch (error) {
+        setSubtraction(null)
+        setError(error instanceof Error ? error.message : 'Unable to subtract these operands.')
+        setState('unavailable')
+      }
+      return
+    }
+
+    const [exampleFirst, exampleSecond] = division.operands[format]
+    const matches = matchesOperand(firstInput, exampleFirst, format) && matchesOperand(secondInput, exampleSecond, format)
     setState(matches ? 'ready' : 'unavailable')
   }
 
   function loadExample() {
-    const [exampleFirst, exampleSecond] = example.operands[format]
+    const [exampleFirst, exampleSecond] = arithmeticExamples[operation].operands[format]
     setFirst(exampleFirst)
     setSecond(exampleSecond)
-    setState('ready')
+    calculate(exampleFirst, exampleSecond)
   }
 
   return (
@@ -99,6 +121,8 @@ function Arithmetic() {
       title="Decimal64 arithmetic"
       action="Calculate"
       state={state}
+      note={operation === 'division' ? 'Example data' : format === 'hex' ? '16 hexadecimal digits per operand (decimal64 DPD).' : null}
+      error={error}
       onSubmit={calculate}
       onEdit={() => setState('empty')}
       onLoadExample={loadExample}
@@ -128,24 +152,28 @@ function Arithmetic() {
           </label>
         </>
       )}
-      result={(
+      result={result && (
         <>
-          <ResultFormats {...example.result} formats={arithmeticFormats} />
+          <ResultFormats decimal={result.decimal} hex={result.hex} formats={arithmeticFormats} />
           <section className="grs" aria-labelledby="grs-title">
             <h3 id="grs-title">GRS steps</h3>
-            <dl className="result-rows">
-              {grsLabels.map((label, index) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{example.grs[index]}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="rounding-method">Round to nearest, ties to even</p>
+            {result.grs ? (
+              <>
+                <dl className="result-rows">
+                  {result.grs.map((digit, index) => (
+                    <div key={grsLabels[index]}>
+                      <dt>{grsLabels[index]}</dt>
+                      <dd>{digit}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="rounding-method">Round to nearest, ties to even</p>
+              </>
+            ) : <p className="rounding-method">GRS does not apply to non-finite operands.</p>}
             <details className="solution">
               <summary>Show calculation steps</summary>
               <ol>
-                {example.steps.map((step) => <li key={step}>{step}</li>)}
+                {result.steps.map((step, index) => <li key={index}>{step}</li>)}
               </ol>
             </details>
           </section>

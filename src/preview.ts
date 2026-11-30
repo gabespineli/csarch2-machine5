@@ -18,13 +18,6 @@ export const arithmeticExamples = {
   },
   subtraction: {
     operands: { decimal: ['7.5', '2.4'], hex: ['2234000000000075', '2234000000000024'] },
-    result: { decimal: '5.1', hex: '2234000000000051' },
-    grs: ['0', '0', '0'],
-    steps: [
-      'Express both operands in tenths: 75 × 10⁻¹ and 24 × 10⁻¹.',
-      'Subtract the coefficients: 75 − 24 = 51.',
-      'The exact result is 51 × 10⁻¹, or 5.1. All three GRS values are zero.',
-    ],
   },
 } as const
 

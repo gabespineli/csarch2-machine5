@@ -245,6 +245,7 @@ h2 {
 
 .solution ol {
   margin: 8px 0 0;
+  overflow-wrap: anywhere;
   padding-left: 22px;
   list-style: decimal;
 }
