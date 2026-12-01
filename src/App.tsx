@@ -5,10 +5,10 @@ import { roundNumber } from './features/rounding'
 import { parseDecimal64, encodeDecimal64, formatDecimal64 } from './features/decimal64/decimal64'
 import type { NumberBase, RoundingResult } from './features/rounding'
 import { divideDecimal64 } from './features/division'
-import type { DivisionStep } from './features/division'
+import type { DivisionStep, RoundingMode } from './features/division'
 import { subtractDecimal64 } from './features/subtraction/subtractDecimal64'
 import type { SubtractionResult } from './features/subtraction/subtractDecimal64'
-import { arithmeticExamples, conversionExample, roundingExamples } from './preview'
+import { arithmeticExamples, conversionExample, roundingExamples } from './examples'
 import './App.css'
 
 const views = { convert: 'Convert', rounding: 'Rounding', arithmetic: 'Arithmetic' } as const
@@ -21,7 +21,13 @@ type ResultState = 'ready' | 'empty' | 'unavailable'
 const arithmeticFormats = ['decimal', 'binary', 'hex'] as const
 const conversionFormats = ['binary', 'hex'] as const
 const grsLabels = ['Guard', 'Round', 'Sticky'] as const
-const roundingLabels = ['Chopping', 'Round up', 'Round down', 'Round to nearest, ties to even'] as const
+const divisionRoundingLabels: Record<RoundingMode, string> = {
+  'round-to-nearest-even': 'Round to nearest, ties to even',
+  chopping: 'Chopping',
+  'round-up': 'Round up',
+  'round-down': 'Round down',
+}
+const defaultDivisionRounding: RoundingMode = 'round-to-nearest-even'
 
 function Workspace({
   view,
@@ -30,7 +36,7 @@ function Workspace({
   result,
   state,
   action,
-  note = 'Example data',
+  note,
   error,
   onSubmit,
   onEdit,
@@ -60,22 +66,21 @@ function Workspace({
         <form aria-labelledby={`${view}-calculation`} onChange={onEdit} onSubmit={submit}>
           <h2 id={`${view}-calculation`}>Calculation</h2>
           <div className="fields">{form}</div>
+          <p className="form-feedback" role="status" aria-atomic="true">
+            {state === 'unavailable' ? error : null}
+          </p>
           <div className="calculation-actions">
             <button className="button button--primary" type="submit">{action}</button>
             <button className="button button--secondary" type="button" onClick={onLoadExample}>
               Load example
             </button>
           </div>
-          {note && <p className="preview-note">{note}</p>}
+          {note && <p className="input-note">{note}</p>}
         </form>
         <section className="result" aria-labelledby={`${view}-result`}>
           <h2 id={`${view}-result`}>Result</h2>
           {state === 'ready' ? result : (
-            <p className="result-message" role="status">
-              {state === 'unavailable'
-                ? error ?? 'This preview supports the provided examples. Load an example to see its result.'
-                : 'Submit the calculation to see the result.'}
-            </p>
+            <p className="result-message">Your result will appear here.</p>
           )}
         </section>
       </div>
@@ -92,27 +97,24 @@ function formatDivisionStep(step: DivisionStep): string {
   return `${step.title}: ${step.description}${details}`
 }
 
-function runDivision(firstInput: string, secondInput: string, format: OperandFormat): ArithmeticResult {
+function runDivision(
+  firstInput: string,
+  secondInput: string,
+  format: OperandFormat,
+  roundingMode: RoundingMode,
+): ArithmeticResult {
   const divisionResult = divideDecimal64({
     dividend: firstInput,
     divisor: secondInput,
     inputFormat: format,
-    roundingMode: 'round-to-nearest-even',
+    roundingMode,
   })
-  const grsStep = divisionResult.steps.find(
-    (step) =>
-      step.details?.G !== undefined &&
-      step.details?.R !== undefined &&
-      step.details?.S !== undefined,
-  )
-  const grs: ArithmeticResult['grs'] = grsStep?.details
-    ? [Number(grsStep.details.G), Number(grsStep.details.R), Number(grsStep.details.S) as 0 | 1]
-    : null
+  const { grs } = divisionResult
 
   return {
     decimal: divisionResult.outputs.decimal,
     hex: divisionResult.outputs.hex,
-    grs,
+    grs: grs && [grs.guard, grs.round, grs.sticky],
     steps: divisionResult.steps.map(formatDivisionStep),
   }
 }
@@ -120,6 +122,7 @@ function runDivision(firstInput: string, secondInput: string, format: OperandFor
 function Arithmetic() {
   const [operation, setOperation] = useState<Operation>('division')
   const [format, setFormat] = useState<OperandFormat>('decimal')
+  const [roundingMode, setRoundingMode] = useState<RoundingMode>(defaultDivisionRounding)
   const [first, setFirst] = useState<string>(arithmeticExamples.division.operands.decimal[0])
   const [second, setSecond] = useState<string>(arithmeticExamples.division.operands.decimal[1])
   const [state, setState] = useState<ResultState>('ready')
@@ -128,6 +131,7 @@ function Arithmetic() {
       arithmeticExamples.division.operands.decimal[0],
       arithmeticExamples.division.operands.decimal[1],
       'decimal',
+      defaultDivisionRounding,
     ),
   )
   const [error, setError] = useState<string | null>(null)
@@ -137,7 +141,7 @@ function Arithmetic() {
     try {
       const nextResult = operation === 'subtraction'
         ? subtractDecimal64(firstInput, secondInput, format)
-        : runDivision(firstInput, secondInput, format)
+        : runDivision(firstInput, secondInput, format, roundingMode)
       setResult(nextResult)
       setState('ready')
     } catch (err) {
@@ -189,12 +193,22 @@ function Arithmetic() {
           </label>
           <label className="field">
             <span>First operand</span>
-            <input value={first} onChange={(event) => setFirst(event.target.value)} required spellCheck={false} />
+            <input name="firstOperand" value={first} onChange={(event) => setFirst(event.target.value)} required spellCheck={false} />
           </label>
           <label className="field">
             <span>Second operand</span>
-            <input value={second} onChange={(event) => setSecond(event.target.value)} required spellCheck={false} />
+            <input name="secondOperand" value={second} onChange={(event) => setSecond(event.target.value)} required spellCheck={false} />
           </label>
+          {operation === 'division' && (
+            <label className="field">
+              <span>Rounding mode</span>
+              <select value={roundingMode} onChange={(event) => setRoundingMode(event.target.value as RoundingMode)}>
+                {(Object.keys(divisionRoundingLabels) as RoundingMode[]).map((mode) => (
+                  <option key={mode} value={mode}>{divisionRoundingLabels[mode]}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </>
       )}
       result={result && (
@@ -212,11 +226,13 @@ function Arithmetic() {
                     </div>
                   ))}
                 </dl>
-                <p className="rounding-method">Round to nearest, ties to even</p>
+                <p className="rounding-method">
+                  {divisionRoundingLabels[operation === 'division' ? roundingMode : defaultDivisionRounding]}
+                </p>
               </>
             ) : <p className="rounding-method">GRS does not apply to this special case.</p>}
             <details className="solution">
-              <summary>Show calculation steps</summary>
+              <summary>Calculation steps</summary>
               <ol>
                 {result.steps.map((step, index) => <li key={index}>{step}</li>)}
               </ol>
@@ -228,17 +244,20 @@ function Arithmetic() {
   )
 }
 
+function convertToDecimal64(input: string) {
+  const { value, inexact } = parseDecimal64(input)
+  return { decimal: formatDecimal64(value), hex: encodeDecimal64(value), inexact }
+}
+
 function Convert() {
-  const [input, setInput] = useState<string>(conversionExample.decimal)
+  const [input, setInput] = useState(conversionExample)
   const [state, setState] = useState<ResultState>('ready')
-  const [converted, setConverted] = useState<{ decimal: string; hex: string }>(conversionExample)
+  const [converted, setConverted] = useState(() => convertToDecimal64(conversionExample))
   const [error, setError] = useState<string | null>(null)
 
   function convert(value: string) {
     try {
-      const parsed = parseDecimal64(value)
-      const hex = encodeDecimal64(parsed.value)
-      setConverted({ decimal: formatDecimal64(parsed.value), hex })
+      setConverted(convertToDecimal64(value))
       setError(null)
       setState('ready')
     } catch (err) {
@@ -248,8 +267,8 @@ function Convert() {
   }
 
   function loadExample() {
-    setInput(conversionExample.decimal)
-    convert(conversionExample.decimal)
+    setInput(conversionExample)
+    convert(conversionExample)
   }
 
   return (
@@ -268,7 +287,14 @@ function Convert() {
           <input value={input} onChange={(event) => setInput(event.target.value)} required spellCheck={false} placeholder="e.g. 12.5, -0, Infinity, NaN" />
         </label>
       )}
-      result={<ResultFormats {...converted} formats={conversionFormats} />}
+      result={(
+        <>
+          <ResultFormats decimal={converted.decimal} hex={converted.hex} formats={conversionFormats} />
+          {converted.inexact && (
+            <p className="result-message">Rounded to Decimal64 as {converted.decimal}.</p>
+          )}
+        </>
+      )}
     />
   )
 }
@@ -280,11 +306,12 @@ function Rounding() {
   const [state, setState] = useState<ResultState>('ready')
   const [error, setError] = useState<string | null>(null)
   const example = roundingExamples[format]
+  const base: NumberBase = format === 'binary' ? 2 : 10
   const [rounded, setRounded] = useState<RoundingResult | null>(() =>
     roundNumber({ value: example.input, format: 10, sigFigs: Number(example.digits) }),
   )
 
-  function calculate(value: string, base: NumberBase, sigFigs: number) {
+  function calculate(value: string, sigFigs: number) {
     try {
       setRounded(roundNumber({ value, format: base, sigFigs }))
       setError(null)
@@ -297,13 +324,13 @@ function Rounding() {
   }
 
   function round() {
-    calculate(input, format === 'binary' ? 2 : 10, Number(digits))
+    calculate(input, Number(digits))
   }
 
   function loadExample() {
     setInput(example.input)
     setDigits(example.digits)
-    calculate(example.input, format === 'binary' ? 2 : 10, Number(example.digits))
+    calculate(example.input, Number(example.digits))
   }
 
   return (
@@ -312,7 +339,7 @@ function Rounding() {
       title="Rounding methods"
       action="Round"
       state={state}
-      note={null}
+      note="Precision counts from the first nonzero digit."
       error={error}
       onSubmit={round}
       onEdit={() => setState('empty')}
@@ -331,7 +358,7 @@ function Rounding() {
             <input value={input} onChange={(event) => setInput(event.target.value)} required spellCheck={false} />
           </label>
           <label className="field">
-            <span>Target digits</span>
+            <span>{format === 'binary' ? 'Significant bits' : 'Significant digits'}</span>
             <input type="number" min={1} step={1} value={digits} onChange={(event) => setDigits(event.target.value)} required />
           </label>
         </>
@@ -340,19 +367,19 @@ function Rounding() {
         rounded && (
           <>
             <dl className="result-rows rounding-results">
-              {roundingLabels.map((label, index) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{rounded.orderedResults[index].formatted}</dd>
+              {rounded.orderedResults.map((result) => (
+                <div key={result.method}>
+                  <dt>{result.label}</dt>
+                  <dd>{result.formatted}</dd>
                 </div>
               ))}
             </dl>
             <details className="solution">
-              <summary>Show rounding steps</summary>
+              <summary>Rounding steps</summary>
               <ol>
                 <li>
-                  Kept digits: {rounded.breakdown.keptDigits}; first dropped: {rounded.breakdown.firstDropped ?? 'none'};
-                  remaining: {rounded.breakdown.remainingDigits ?? 'none'}.
+                  Kept {rounded.breakdown.keptDigits}. First dropped digit: {rounded.breakdown.firstDropped ?? 'none'}.
+                  Remaining dropped digits: {rounded.breakdown.remainingDigits ?? 'none'}.
                 </li>
                 {rounded.orderedResults.map((result) => (
                   <li key={result.method}>

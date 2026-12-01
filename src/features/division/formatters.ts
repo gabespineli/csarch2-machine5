@@ -1,4 +1,6 @@
-import { applyRounding, normalizeAndClamp } from './grsEngine';
+import { parseDecimal64 } from '../decimal64/decimal64';
+import { splitDecimal64Binary } from '../decimal64/binary';
+import { normalizeAndClamp } from './grsEngine';
 import { makeSpecial } from './specialCases';
 import { DECIMAL64 } from './types';
 import type {
@@ -204,80 +206,19 @@ function decodeDecimal64Hex(raw: string): Decimal64Parts {
 }
 
 function parseDecimalString(raw: string): Decimal64Parts {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
+  if (raw.trim().length === 0) {
     throw new Error('Operand cannot be empty.');
   }
 
-  const lower = trimmed.toLowerCase();
-  if (lower === 'nan' || lower === '+nan' || lower === '-nan') {
-    return makeSpecial('nan');
-  }
-
-  let sign: SignBit = 0;
-  let body = trimmed;
-  if (body.startsWith('-')) {
-    sign = 1;
-    body = body.slice(1);
-  } else if (body.startsWith('+')) {
-    body = body.slice(1);
-  }
-
-  const lowerBody = body.toLowerCase();
-  if (lowerBody === 'infinity' || lowerBody === 'inf') {
-    return makeSpecial('infinity', sign);
-  }
-
-  const match = /^(\d+(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?$/.exec(body);
-  if (!match) {
-    throw new Error(`Invalid decimal input: "${raw}"`);
-  }
-
-  const mantissa = match[1];
-  const explicitExp = match[2] !== undefined ? Number.parseInt(match[2], 10) : 0;
-
-  const dotIndex = mantissa.indexOf('.');
-  const fracLength = dotIndex === -1 ? 0 : mantissa.length - dotIndex - 1;
-  const rawDigits = mantissa.replace('.', '').replace(/^0+/, '');
-
-  if (rawDigits.length === 0) {
-    return makeSpecial('zero', sign);
-  }
-
-  let exponent = explicitExp - fracLength;
-  let significand: bigint;
-
-  if (rawDigits.length > DECIMAL64.PRECISION) {
-    const kept = rawDigits.slice(0, DECIMAL64.PRECISION);
-    const dropped = rawDigits.slice(DECIMAL64.PRECISION);
-    const guard = Number(dropped[0] ?? '0');
-    const round = Number(dropped[1] ?? '0');
-    const sticky: 0 | 1 = /[1-9]/.test(dropped.slice(2)) ? 1 : 0;
-
-    exponent += dropped.length;
-    significand = applyRounding(
-      BigInt(kept),
-      { guard, round, sticky },
-      sign,
-      'round-to-nearest-even',
-    );
-  } else {
-    significand = BigInt(rawDigits);
-  }
-
-  return normalizeAndClamp(sign, significand, exponent, 'round-to-nearest-even');
+  const { value } = parseDecimal64(raw);
+  const sign = value.negative ? 1 : 0;
+  if (value.kind !== 'finite') return makeSpecial(value.kind, sign);
+  return normalizeAndClamp(sign, value.coefficient, value.exponent, 'round-to-nearest-even');
 }
 
 function formatSpacedBinary(bits: bigint): string {
-  const bin = bits.toString(2).padStart(64, '0');
-  const sign = bin.slice(0, 1);
-  const combination = bin.slice(1, 6);
-  const expCont = bin.slice(6, 14);
-  const declets: string[] = [];
-  for (let i = 14; i < 64; i += 10) {
-    declets.push(bin.slice(i, i + 10));
-  }
-  return `${sign} ${combination} ${expCont} ${declets.join(' ')}`;
+  const { sign, combination, exponent, declets } = splitDecimal64Binary(bits);
+  return [sign, combination, exponent, ...declets].join(' ');
 }
 
 function formatDecimalString(value: Decimal64Parts): string {

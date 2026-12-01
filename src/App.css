@@ -90,6 +90,8 @@
   background: #fff;
   box-shadow: 0 1px 1px #0001;
   color: #1b1c1e;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 main {
@@ -179,6 +181,28 @@ h2 {
   line-height: 1.7;
 }
 
+.binary-field {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.binary-field-label {
+  display: block;
+  color: var(--text-muted);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 13px;
+}
+
+.binary-field-bits {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+
+.binary-field-bits span {
+  white-space: nowrap;
+}
+
 .format-switch {
   margin-top: 18px;
 }
@@ -217,7 +241,7 @@ h2 {
 }
 
 .rounding-results div {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
 }
 
 .rounding-method {
@@ -260,10 +284,20 @@ h2 {
   color: var(--text-muted);
 }
 
-.preview-note {
+.input-note,
+.form-feedback:not(:empty) {
   margin-top: 9px;
   color: var(--text-muted);
   font-size: 13px;
+}
+
+.form-feedback:not(:empty) {
+  color: #9f2424;
+  overflow-wrap: anywhere;
+}
+
+.form-feedback:not(:empty) + .calculation-actions {
+  margin-top: 8px;
 }
 
 @media (max-width: 720px) {

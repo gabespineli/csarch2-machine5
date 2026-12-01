@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { splitDecimal64Binary } from '../src/features/decimal64/binary'
 import {
   decodeDecimal64,
   encodeDecimal64,
   formatDecimal64,
   parseDecimal64,
 } from '../src/features/decimal64/decimal64'
-
-function toBinary(hex: string) {
-  const bits = BigInt(`0x${hex}`).toString(2).padStart(64, '0')
-  return [bits.slice(0, 1), bits.slice(1, 6), bits.slice(6, 14), bits.slice(14)].join(' ')
-}
 
 describe('Decimal to Decimal64 conversion', () => {
   it.each([
@@ -28,9 +24,10 @@ describe('Decimal to Decimal64 conversion', () => {
 
   it('returns a 64-bit binary representation grouped as sign, combination, exponent, and coefficient', () => {
     const hex = encodeDecimal64(parseDecimal64('5.1').value)
-    const binary = toBinary(hex)
-    expect(binary.split(' ').map((group) => group.length)).toEqual([1, 5, 8, 50])
-    expect(binary.replaceAll(' ', '')).toHaveLength(64)
+    const { sign, combination, exponent, declets } = splitDecimal64Binary(BigInt(`0x${hex}`))
+    const groups = [sign, combination, exponent, ...declets]
+    expect(groups.map((group) => group.length)).toEqual([1, 5, 8, 10, 10, 10, 10, 10])
+    expect(groups.join('')).toHaveLength(64)
   })
 
   it('decodes the encoded value back to its decimal representation', () => {

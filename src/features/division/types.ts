@@ -63,6 +63,7 @@ export interface DivisionResult {
   readonly dividend: Decimal64Parts;
   readonly divisor: Decimal64Parts;
   readonly result: Decimal64Parts;
+  readonly grs: GrsDigits | null;
   readonly outputs: FormattedOutputs;
   readonly steps: readonly DivisionStep[];
 }

@@ -221,6 +221,18 @@ describe('GRS Division', () => {
   });
 
   describe('Parsing, Formatting, and End-to-End divideDecimal64', () => {
+    it('rounds a subnormal quotient directly at the Decimal64 minimum exponent', () => {
+      const result = divideDecimal64({
+        dividend: '4999999999999998e-398',
+        divisor: '1999999999999999',
+        inputFormat: 'decimal',
+        roundingMode: 'round-to-nearest-even',
+      });
+
+      expect(result.outputs.decimal).toBe('3e-398');
+      expect(result.grs).toEqual({ guard: 5, round: 0, sticky: 1 });
+    });
+
     it('parses decimal inputs including signs, scientific notation, and specials', () => {
       expect(parseOperand('-12.5', 'decimal')).toEqual({
         kind: 'finite',
@@ -238,6 +250,15 @@ describe('GRS Division', () => {
         makeSpecial('infinity', 0),
       );
       expect(parseOperand('NaN', 'decimal')).toEqual(makeSpecial('nan'));
+    });
+
+    it('uses the same Decimal64 rounding for subnormal operands as conversion', () => {
+      expect(parseOperand('2.5000000000000001e-398', 'decimal')).toEqual({
+        kind: 'finite',
+        sign: 0,
+        exponent: -398,
+        significand: 3n,
+      });
     });
 
     it('round-trips Decimal64 DPD hex encoding and decoding', () => {
