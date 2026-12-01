@@ -4,9 +4,11 @@ import { ResultFormats } from './components/ResultFormats'
 import { roundNumber } from './features/rounding'
 import { parseDecimal64, encodeDecimal64, formatDecimal64 } from './features/decimal64/decimal64'
 import type { NumberBase, RoundingResult } from './features/rounding'
+import { divideDecimal64 } from './features/division'
+import type { DivisionStep } from './features/division'
 import { subtractDecimal64 } from './features/subtraction/subtractDecimal64'
 import type { SubtractionResult } from './features/subtraction/subtractDecimal64'
-import { arithmeticExamples, conversionExample, matchesOperand, roundingExamples } from './preview'
+import { arithmeticExamples, conversionExample, roundingExamples } from './preview'
 import './App.css'
 
 const views = { convert: 'Convert', rounding: 'Rounding', arithmetic: 'Arithmetic' } as const
@@ -81,34 +83,74 @@ function Workspace({
   )
 }
 
+type ArithmeticResult = SubtractionResult
+
+function formatDivisionStep(step: DivisionStep): string {
+  const details = step.details
+    ? ` (${Object.entries(step.details).map(([key, value]) => `${key}=${value}`).join(', ')})`
+    : ''
+  return `${step.title}: ${step.description}${details}`
+}
+
+function runDivision(firstInput: string, secondInput: string, format: OperandFormat): ArithmeticResult {
+  const divisionResult = divideDecimal64({
+    dividend: firstInput,
+    divisor: secondInput,
+    inputFormat: format,
+    roundingMode: 'round-to-nearest-even',
+  })
+  const grsStep = divisionResult.steps.find(
+    (step) =>
+      step.details?.G !== undefined &&
+      step.details?.R !== undefined &&
+      step.details?.S !== undefined,
+  )
+  const grs: ArithmeticResult['grs'] = grsStep?.details
+    ? [Number(grsStep.details.G), Number(grsStep.details.R), Number(grsStep.details.S) as 0 | 1]
+    : null
+
+  return {
+    decimal: divisionResult.outputs.decimal,
+    hex: divisionResult.outputs.hex,
+    grs,
+    steps: divisionResult.steps.map(formatDivisionStep),
+  }
+}
+
 function Arithmetic() {
   const [operation, setOperation] = useState<Operation>('division')
   const [format, setFormat] = useState<OperandFormat>('decimal')
   const [first, setFirst] = useState<string>(arithmeticExamples.division.operands.decimal[0])
   const [second, setSecond] = useState<string>(arithmeticExamples.division.operands.decimal[1])
   const [state, setState] = useState<ResultState>('ready')
-  const [subtraction, setSubtraction] = useState<SubtractionResult | null>(null)
+  const [result, setResult] = useState<ArithmeticResult | null>(() =>
+    runDivision(
+      arithmeticExamples.division.operands.decimal[0],
+      arithmeticExamples.division.operands.decimal[1],
+      'decimal',
+    ),
+  )
   const [error, setError] = useState<string | null>(null)
-  const { division } = arithmeticExamples
-  const result = operation === 'subtraction' ? subtraction : { ...division.result, grs: division.grs, steps: division.steps }
 
   function calculate(firstInput = first, secondInput = second) {
     setError(null)
-    if (operation === 'subtraction') {
-      try {
-        setSubtraction(subtractDecimal64(firstInput, secondInput, format))
-        setState('ready')
-      } catch (error) {
-        setSubtraction(null)
-        setError(error instanceof Error ? error.message : 'Unable to subtract these operands.')
-        setState('unavailable')
-      }
-      return
+    try {
+      const nextResult = operation === 'subtraction'
+        ? subtractDecimal64(firstInput, secondInput, format)
+        : runDivision(firstInput, secondInput, format)
+      setResult(nextResult)
+      setState('ready')
+    } catch (err) {
+      setResult(null)
+      setError(
+        err instanceof Error
+          ? err.message
+          : operation === 'subtraction'
+            ? 'Unable to subtract these operands.'
+            : 'Unable to divide these operands.',
+      )
+      setState('unavailable')
     }
-
-    const [exampleFirst, exampleSecond] = division.operands[format]
-    const matches = matchesOperand(firstInput, exampleFirst, format) && matchesOperand(secondInput, exampleSecond, format)
-    setState(matches ? 'ready' : 'unavailable')
   }
 
   function loadExample() {
@@ -124,7 +166,7 @@ function Arithmetic() {
       title="Decimal64 arithmetic"
       action="Calculate"
       state={state}
-      note={operation === 'division' ? 'Example data' : format === 'hex' ? '16 hexadecimal digits per operand (decimal64 DPD).' : null}
+      note={format === 'hex' ? '16 hexadecimal digits per operand (decimal64 DPD).' : null}
       error={error}
       onSubmit={calculate}
       onEdit={() => setState('empty')}
@@ -172,7 +214,7 @@ function Arithmetic() {
                 </dl>
                 <p className="rounding-method">Round to nearest, ties to even</p>
               </>
-            ) : <p className="rounding-method">GRS does not apply to non-finite operands.</p>}
+            ) : <p className="rounding-method">GRS does not apply to this special case.</p>}
             <details className="solution">
               <summary>Show calculation steps</summary>
               <ol>
@@ -189,7 +231,7 @@ function Arithmetic() {
 function Convert() {
   const [input, setInput] = useState<string>(conversionExample.decimal)
   const [state, setState] = useState<ResultState>('ready')
-  const [converted, setConverted] = useState(conversionExample)
+  const [converted, setConverted] = useState<{ decimal: string; hex: string }>(conversionExample)
   const [error, setError] = useState<string | null>(null)
 
   function convert(value: string) {
