@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ResultFormats } from './components/ResultFormats'
 import { roundNumber } from './features/rounding'
+import { parseDecimal64, encodeDecimal64, formatDecimal64 } from './features/decimal64/decimal64'
 import type { NumberBase, RoundingResult } from './features/rounding'
 import { subtractDecimal64 } from './features/subtraction/subtractDecimal64'
 import type { SubtractionResult } from './features/subtraction/subtractDecimal64'
@@ -188,10 +189,25 @@ function Arithmetic() {
 function Convert() {
   const [input, setInput] = useState<string>(conversionExample.decimal)
   const [state, setState] = useState<ResultState>('ready')
+  const [converted, setConverted] = useState(conversionExample)
+  const [error, setError] = useState<string | null>(null)
+
+  function convert(value: string) {
+    try {
+      const parsed = parseDecimal64(value)
+      const hex = encodeDecimal64(parsed.value)
+      setConverted({ decimal: formatDecimal64(parsed.value), hex })
+      setError(null)
+      setState('ready')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to convert this number.')
+      setState('unavailable')
+    }
+  }
 
   function loadExample() {
     setInput(conversionExample.decimal)
-    setState('ready')
+    convert(conversionExample.decimal)
   }
 
   return (
@@ -200,16 +216,17 @@ function Convert() {
       title="Decimal64 conversion"
       action="Convert"
       state={state}
-      onSubmit={() => setState(input.trim() === conversionExample.decimal ? 'ready' : 'unavailable')}
+      error={error}
+      onSubmit={() => convert(input)}
       onEdit={() => setState('empty')}
       onLoadExample={loadExample}
       form={(
         <label className="field">
           <span>Decimal number</span>
-          <input value={input} onChange={(event) => setInput(event.target.value)} required spellCheck={false} />
+          <input value={input} onChange={(event) => setInput(event.target.value)} required spellCheck={false} placeholder="e.g. 12.5, -0, Infinity, NaN" />
         </label>
       )}
-      result={<ResultFormats {...conversionExample} formats={conversionFormats} />}
+      result={<ResultFormats {...converted} formats={conversionFormats} />}
     />
   )
 }
